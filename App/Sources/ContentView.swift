@@ -11,6 +11,7 @@ struct ContentView: View {
     @EnvironmentObject var log: AppLog
     @EnvironmentObject var sources: SourceStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     // The batch state lives here so it survives tab switches (screens are re-created for the entrance animation).
     @StateObject private var batch = BatchViewModel()
     @State private var tab = 2
@@ -86,6 +87,10 @@ struct ContentView: View {
         }
         .animation(Theme.spring, value: batch.showOverlay)
         .preferredColorScheme(.dark)
+        .onChange(of: scenePhase) { phase in
+            // Skipped while installing: a queued reinstall needs its file.
+            if phase == .active && !coordinator.isRunning { library.purgeExpired() }
+        }
         .onOpenURL { url in
             Task {
                 do {

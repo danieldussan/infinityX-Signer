@@ -10,6 +10,7 @@ struct DiagnosticsView: View {
     @EnvironmentObject var updater: UpdateChecker
     @State private var scrollTarget: String?
     @State private var counter = UserDefaultsCounterStore().last
+    @State private var showStorage = false
 
     private let modes: [InstallMode] = [.semiLocal, .fullyLocal, .export]
 
@@ -44,8 +45,9 @@ struct DiagnosticsView: View {
                 }
             }
             .rise(5)
-            logCard.rise(6)
-            AboutCard().id("about").rise(7)
+            storageCard.rise(6)
+            logCard.rise(7)
+            AboutCard().id("about").rise(8)
         }
         .onAppear {
             counter = UserDefaultsCounterStore().last
@@ -54,6 +56,24 @@ struct DiagnosticsView: View {
                 scrollTarget = "about"
             }
         }
+    }
+
+    private var storageCard: some View {
+        Button { showStorage = true } label: {
+            GlassCard {
+                HStack(spacing: 12) {
+                    IconBox(systemName: "internaldrive.fill", green: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Almacenamiento").font(Theme.name).foregroundColor(Theme.text)
+                        Text("Espacio usado y limpieza de IPAs").font(Theme.meta).foregroundColor(Theme.text2)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundColor(Theme.text3)
+                }
+            }
+        }
+        .buttonStyle(PressScaleStyle())
+        .sheet(isPresented: $showStorage) { StorageView() }
     }
 
     private var sslCard: some View {

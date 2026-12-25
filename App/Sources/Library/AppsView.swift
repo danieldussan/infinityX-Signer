@@ -46,7 +46,7 @@ struct AppsView: View {
         .sheet(item: $resignTarget) { r in
             ResignSheet(record: r, alternateCount: details.details(for: r.ipaURL)?.alternateIcons.count ?? 0)
         }
-        .onAppear { details.prune() }
+        .onAppear { details.prune(keeping: Set(library.records.map { DetailsStore.key(for: $0.ipaURL) })) }
     }
 
     // MARK: Certificate alerts
@@ -246,7 +246,7 @@ struct AppsView: View {
                                     .buttonStyle(SmallButtonStyle())
                                     .disabled(busy || !available)
                                 if !available {
-                                    Text("Archivo no disponible").font(Theme.caption).foregroundColor(Theme.text3)
+                                    Text("IPA borrada del almacenamiento").font(Theme.caption).foregroundColor(Theme.text3)
                                 }
                                 Spacer(minLength: 0)
                                 moreMenu(r, installTitle: "Reinstalar")

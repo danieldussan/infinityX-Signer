@@ -11,6 +11,8 @@ struct InfinityXSignerApp: App {
     @StateObject private var sources = SourceStore()
     @StateObject private var details = DetailsStore()
 
+    init() { AppPaths.removeLeftovers() }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

@@ -54,9 +54,9 @@ final class ResignModel: ObservableObject {
                                      removeAlternateIcons: removeAlternates)
         let job = SigningJob(number: 0, displayName: name, bundleID: bundle, outputFileName: record.ipaFileName)
         var failure: String?
-        let result = await engine.run(request: request, jobs: [job]) { _, state in
+        let result = await engine.run(request: request, jobs: [job], onUpdate: { _, state in
             if case .failed(let m) = state { failure = m }
-        }
+        })
         guard !result.isEmpty else {
             error = failure ?? "No se pudo re-firmar."
             log.add("Re-firmar \(record.name): \(error ?? "")")

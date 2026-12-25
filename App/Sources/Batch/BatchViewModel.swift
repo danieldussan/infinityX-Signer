@@ -179,12 +179,13 @@ final class BatchViewModel: ObservableObject {
 
         Task { @MainActor [weak self] in
             guard let self = self else { return }
-            let result = await self.engine.run(request: request, jobs: jobs) { [weak self] number, state in
+            // Each app goes to Apps > Firmadas as soon as it is signed, even if the run is cut short.
+            let result = await self.engine.run(request: request, jobs: jobs, onUpdate: { [weak self] number, state in
                 self?.update(number, state, log: log)
-            }
+            }, onSigned: { app in
+                library.add([app], cert: certSnapshot)
+            })
             self.signed = result
-            // Keep every signed app in Apps > Firmadas, even if the overlay is closed without installing.
-            library.add(result, cert: certSnapshot)
             self.refreshCounter()
             KeepAlive.shared.stop()
             self.isRunning = false

@@ -44,9 +44,11 @@ private final class Flag {
 
 /// Unzips the IPA once, then signs one fresh copy of the .app per job.
 final class SigningEngine {
+    /// `onSigned` fires as soon as each IPA is on disk, so a batch cut short leaves no untracked files.
     func run(request: SigningRequest,
              jobs: [SigningJob],
-             onUpdate: @escaping @MainActor (Int, RowState) -> Void) async -> [SignedApp] {
+             onUpdate: @escaping @MainActor (Int, RowState) -> Void,
+             onSigned: (@MainActor (SignedApp) -> Void)? = nil) async -> [SignedApp] {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("sign-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: work) }
@@ -66,27 +68,59 @@ final class SigningEngine {
         }
 
         var results: [SignedApp] = []
-        for job in jobs {
-            await onUpdate(job.number, .signing)
+        // Signing stays serial; packing the previous app overlaps with signing the next one.
+        var packing: (job: SigningJob, task: Task<SignedApp, Error>)?
+
+        func finishPacking() async {
+            guard let current = packing else { return }
+            packing = nil
             do {
-                let app = try signOne(job: job, baseApp: baseApp, request: request, work: work)
+                let app = try await current.task.value
                 // The counter only advances after a successful sign.
                 var counter = UserDefaultsCounterStore()
-                advance(&counter, afterSuccess: job.number)
+                advance(&counter, afterSuccess: current.job.number)
                 results.append(app)
-                await onUpdate(job.number, .signed(app.ipaURL))
+                await onSigned?(app)
+                await onUpdate(current.job.number, .signed(app.ipaURL))
             } catch {
+                await onUpdate(current.job.number, .failed(error.localizedDescription))
+            }
+        }
+
+        for job in jobs {
+            await onUpdate(job.number, .signing)
+            let jobDir = work.appendingPathComponent("job-\(job.number)")
+            do {
+                let version = try signOne(job: job, baseApp: baseApp, request: request, jobDir: jobDir)
+                await finishPacking()
+                packing = (job, Task.detached(priority: .userInitiated) {
+                    try Self.pack(job: job, jobDir: jobDir, version: version)
+                })
+            } catch {
+                try? fm.removeItem(at: jobDir)
+                await finishPacking()
                 await onUpdate(job.number, .failed(error.localizedDescription))
             }
         }
+        await finishPacking()
         return results
     }
 
-    private func signOne(job: SigningJob, baseApp: URL, request: SigningRequest, work: URL) throws -> SignedApp {
+    /// Zips inside the work folder and moves the result, so Signed never holds a partial IPA.
+    private static func pack(job: SigningJob, jobDir: URL, version: String) throws -> SignedApp {
         let fm = FileManager.default
-        let jobDir = work.appendingPathComponent("job-\(job.number)")
         defer { try? fm.removeItem(at: jobDir) }
+        let staged = jobDir.appendingPathComponent(job.outputFileName)
+        try IPAArchiver.zip(payload: jobDir.appendingPathComponent("Payload"), to: staged)
+        let out = AppPaths.signed.appendingPathComponent(job.outputFileName)
+        if fm.fileExists(atPath: out.path) { try fm.removeItem(at: out) }
+        try fm.moveItem(at: staged, to: out)
+        return SignedApp(job: job, ipaURL: out, version: version)
+    }
 
+    /// Returns the signed app's version; the signed bundle stays in `jobDir/Payload`.
+    private func signOne(job: SigningJob, baseApp: URL, request: SigningRequest, jobDir: URL) throws -> String {
+        let fm = FileManager.default
         let payload = jobDir.appendingPathComponent("Payload")
         try fm.createDirectory(at: payload, withIntermediateDirectories: true)
         let appCopy = payload.appendingPathComponent(baseApp.lastPathComponent)
@@ -114,12 +148,7 @@ final class SigningEngine {
         )
         guard returned && flag.ok else { throw SigningError.zsignFailed }
 
-        let version = AppPlist.version(appDir: appCopy)
-        let out = AppPaths.signed.appendingPathComponent(job.outputFileName)
-        if fm.fileExists(atPath: out.path) { try fm.removeItem(at: out) }
-        // ponytail: stored (no compression) for speed; signed IPAs are larger than the original.
-        try fm.zipItem(at: payload, to: out, shouldKeepParent: true, compressionMethod: .none)
-        return SignedApp(job: job, ipaURL: out, version: version)
+        return AppPlist.version(appDir: appCopy)
     }
 
     private static func findApp(in payload: URL) -> URL? {

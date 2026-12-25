@@ -104,8 +104,11 @@ final class DetailsStore: ObservableObject {
     }
 
     /// Forgets entries whose IPA no longer exists (keeps the cache and icon folder from growing).
-    func prune() {
-        let gone = cache.keys.filter { !FileManager.default.fileExists(atPath: AppPaths.documents.appendingPathComponent($0).path) }
+    /// `keeping`: keys still listed somewhere, so their icon survives a deleted IPA.
+    func prune(keeping: Set<String>) {
+        let gone = cache.keys.filter {
+            !keeping.contains($0) && !FileManager.default.fileExists(atPath: AppPaths.documents.appendingPathComponent($0).path)
+        }
         guard !gone.isEmpty else { return }
         for key in gone {
             cache[key] = nil
